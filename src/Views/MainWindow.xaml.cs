@@ -198,8 +198,7 @@ public partial class MainWindow : Window
     {
         if (_bandStoryboard != null) return;
         _bandStoryboard = new Storyboard();
-        // DesiredFrameRate 只在根时间线上生效。黑弧角速度约 1.8°/s（100% 缩放下外缘约 9 px/s），
-        // 20 FPS 时每帧位移 < 0.5 px，视觉上仍是连续匀速；透明分层窗口每帧需整窗回读，帧率直接决定 CPU 占用。
+        // 根时间线控制透明窗口的刷新成本，两条弧带共用同一时钟。
         Timeline.SetDesiredFrameRate(_bandStoryboard, BandFrameRate);
         AddBand(_bandStoryboard, TopBandLayer, GaugeGeometry.TopBand);
         AddBand(_bandStoryboard, BottomBandLayer, GaugeGeometry.BottomBand);
@@ -215,11 +214,8 @@ public partial class MainWindow : Window
         {
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
-            // 线性匀速：不设置缓动函数，加速 / 减速比例为 0。
-            AccelerationRatio = 0,
-            DecelerationRatio = 0,
+            EasingFunction = GaugeGeometry.BandEasing,
         };
-        Timeline.SetDesiredFrameRate(anim, BandFrameRate);
         Storyboard.SetTarget(anim, target);
         Storyboard.SetTargetProperty(anim, new PropertyPath("RenderTransform.Angle"));
         sb.Children.Add(anim);
@@ -253,9 +249,9 @@ public partial class MainWindow : Window
         if (_bandStoryboard == null) return;
         if (!MotionAllowed)
         {
-            // 与参考页 prefers-reduced-motion 一致：停止动画，回到弧带原始角度（偏移 0°，仍位于色块内）。
+            // 将两条弧停在靠近标签、又未触及轨道端点的位置。
             PauseBand();
-            _bandStoryboard.Seek(this, TimeSpan.FromSeconds(GaugeGeometry.BandOneWaySeconds * (0 - GaugeGeometry.TopBand.SweepFrom) / (GaugeGeometry.TopBand.SweepTo - GaugeGeometry.TopBand.SweepFrom)), TimeSeekOrigin.BeginTime);
+            _bandStoryboard.Seek(this, TimeSpan.FromSeconds(GaugeGeometry.BandOneWaySeconds * 0.75), TimeSeekOrigin.BeginTime);
         }
         else ResumeBand();
         Particles.RefreshMotionPreference();

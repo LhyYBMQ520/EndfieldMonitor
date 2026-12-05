@@ -1,7 +1,7 @@
 namespace EndfieldMonitor.Rendering;
 
 /// <summary>
-/// 参考页粒子环面的 C# 移植：168×68 个拓扑固定的粒子，9 个连续随机漂移通道，
+/// 粒子环面由 168×68 个拓扑固定的点组成，两组行进波叠加 9 个慢漂移通道。
 /// 每帧仅重新计算位置，不分配新对象。坐标以 506×506 粒子画布中心为原点（设计单位）。
 /// </summary>
 public sealed class ParticleModel
@@ -15,11 +15,14 @@ public sealed class ParticleModel
 
     // 行数据（每行共享）
     private readonly double[] _rowSin = new double[RowCount], _rowCos = new double[RowCount];
-    private readonly double[] _wave = new double[RowCount], _ripple = new double[RowCount];
+    private readonly double[] _rowPhase = new double[RowCount], _ripple = new double[RowCount];
     private readonly double[] _tube = new double[RowCount], _bend = new double[RowCount], _lobe = new double[RowCount];
     public readonly double[] RowAngle = new double[RowCount], RowCosAngle = new double[RowCount], RowSinAngle = new double[RowCount];
     private readonly double[] _rowRadius = new double[RowCount], _rowWidth = new double[RowCount], _rowHeight = new double[RowCount];
     private readonly double[] _colSin = new double[ColumnCount], _colCos = new double[ColumnCount];
+
+    private readonly double[] _rimWeight = new double[ColumnCount];
+    private readonly double[] _innerBlend = new double[ColumnCount];
 
     private readonly Drift[] _drifts = new Drift[9];
 
@@ -35,8 +38,8 @@ public sealed class ParticleModel
     public double Fit { get; private set; } = 1;
     public double MaxRadius { get; private set; }
 
-    public static double LayerAlpha(int layer) => 0.08 + layer / 15.0 * 0.31;
-    public static double LayerSize(int layer) => 0.58 + layer / 15.0 * 1.02;
+    public static double LayerAlpha(int layer) => 0.045 + layer * (0.89 / (LayerCount - 1));
+    public static double LayerSize(int layer) => 0.55 + layer * (1.72 / (LayerCount - 1));
 
     /// <param name="random">
     /// 与参考页共享序列的随机源。参考页先用种子 8217 生成 410 个刻度随机数，再创建漂移通道；
@@ -49,7 +52,7 @@ public sealed class ParticleModel
             double u = (double)i / RowCount * Math.PI * 2;
             double angle = -0.4 + Math.Sin(u) * 0.5;
             _rowSin[i] = Math.Sin(u); _rowCos[i] = Math.Cos(u);
-            _wave[i] = Math.Sin(3 * u + 0.7); _ripple[i] = Math.Cos(5 * u - 0.5);
+            _rowPhase[i] = u; _ripple[i] = Math.Cos(5 * u - 0.5);
             _tube[i] = Math.Sin(3 * u + 1.1); _bend[i] = Math.Cos(2 * u + 0.5);
             _lobe[i] = Math.Sin(2 * u + 1.8);
             RowAngle[i] = angle; RowCosAngle[i] = Math.Cos(angle); RowSinAngle[i] = Math.Sin(angle);
@@ -58,6 +61,10 @@ public sealed class ParticleModel
         {
             double v = (double)j / ColumnCount * Math.PI * 2;
             _colSin[j] = Math.Sin(v); _colCos[j] = Math.Cos(v);
+            // 回移量从截面外端向内衰减，内缘平滑靠拢灰核。
+            double outer = (1 + _colCos[j]) * 0.5;
+            _rimWeight[j] = outer * outer;
+            _innerBlend[j] = 0.38 * (1 - _colCos[j]);
         }
         for (int k = 0; k < _drifts.Length; k++) _drifts[k] = new Drift(random);
     }
@@ -82,16 +89,25 @@ public sealed class ParticleModel
         var n = Noise;
 
         double tilt = 0.94 + n[0] * 0.12;
-        double twist = 0.22 + n[1] * 0.16;
+        double twist = -0.13 + n[1] * 0.12;
         double cosTilt = Math.Cos(tilt), sinTilt = Math.Sin(tilt);
         double cosTwist = Math.Cos(twist), sinTwist = Math.Sin(twist);
         double verticalScale = 1.65 + n[2] * 0.12;
 
         for (int i = 0; i < RowCount; i++)
         {
-            _rowRadius[i] = 147 + _wave[i] * (12 + n[3] * 8) + _ripple[i] * (5 + n[4] * 4) + _lobe[i] * n[5] * 9;
+            // 两组独立相位沿环面传播，半径与高度错开峰值，使局部点列依次收紧、展开。
+            double u = _rowPhase[i];
+            double radialFold = Math.Sin(3 * u + 0.7 + timeSeconds * 0.46);
+            double heightFold = Math.Cos(2 * u + 0.5 - timeSeconds * 0.32);
+            // 录屏中右上折边的摆幅约为左侧的两倍。按方位平滑过渡，避免分区接缝。
+            double upperRight = Math.Max(0, (_rowCos[i] - _rowSin[i]) * Math.Sqrt(0.5));
+            double left = Math.Max(0, -_rowCos[i]);
+            double travel = 1 + 0.11 * left * left;
+            double shoulder = upperRight * upperRight * (18 + 13 * radialFold);
+            _rowRadius[i] = 152 + shoulder + travel * radialFold * (17 + n[3] * 6) + _ripple[i] * (5 + n[4] * 4) + _lobe[i] * n[5] * 9;
             _rowWidth[i] = 59 + _tube[i] * 9 + _bend[i] * n[6] * 8;
-            _rowHeight[i] = _bend[i] * (14 + n[7] * 8) + _lobe[i] * n[8] * 7;
+            _rowHeight[i] = travel * heightFold * (23 + n[7] * 6) + _lobe[i] * n[8] * 7;
         }
 
         double maxR2 = 0;
@@ -100,6 +116,10 @@ public sealed class ParticleModel
         {
             double rr = _rowRadius[i], rw = _rowWidth[i], rh = _rowHeight[i];
             double rc = _rowCos[i], rs = _rowSin[i];
+            // 对角方向的折边加深，保留背面的稀疏点列。
+            double ridgeDepth = -2 * rc * rs * 108;
+            double innerX = 135 * rc, innerY = 126 * rs;
+            double liftX = 0, liftY = 0;
             for (int j = 0; j < ColumnCount; j++, p++)
             {
                 double radius = rr + rw * _colCos[j];
@@ -110,12 +130,26 @@ public sealed class ParticleModel
                 double zz = y * sinTilt + z * cosTilt;
                 double px = (x * cosTwist - yy * sinTwist) * 1.03;
                 double py = (x * sinTwist + yy * cosTwist) * verticalScale;
+                double blend = _innerBlend[j];
+                px += (innerX - px) * blend;
+                py += (innerY - py) * blend;
+                // j=0 是该截面的外端，只在投影凹进参考半径时沿屏幕径向回移。
+                if (j == 0)
+                {
+                    double distance = Math.Sqrt(px * px + py * py);
+                    const double referenceRadius = 247, recovery = 0.55;
+                    double lift = recovery * Math.Max(0, referenceRadius - distance) / Math.Max(1, distance);
+                    liftX = px * lift;
+                    liftY = py * lift;
+                }
+                px += liftX * _rimWeight[j];
+                py += liftY * _rimWeight[j];
                 X[p] = (float)px;
                 Y[p] = (float)py;
                 double r2 = px * px + py * py;
                 if (r2 > maxR2) maxR2 = r2;
-                int layer = (int)Math.Floor((zz + 240) / 480 * 16);
-                Layer[p] = (byte)(layer < 0 ? 0 : layer > 15 ? 15 : layer);
+                int layer = (int)Math.Floor((zz * 0.55 + ridgeDepth + 240) / 480 * LayerCount);
+                Layer[p] = (byte)Math.Clamp(layer, 0, LayerCount - 1);
             }
         }
         MaxRadius = Math.Sqrt(maxR2);

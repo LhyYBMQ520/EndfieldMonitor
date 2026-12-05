@@ -261,28 +261,21 @@ public class GeometryAndAnimationTests
         }
     }
 
-    [Fact]
-    public void BandSweep_MatchesReferenceOffsets()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BandSweep_MatchesRecordedTravelAndTurnaround(bool top)
     {
-        Assert.Equal(-36.7, GaugeGeometry.TopBand.SweepFrom, 6);
-        Assert.Equal(6.4, GaugeGeometry.TopBand.SweepTo, 6);
-        Assert.Equal(-37.0, GaugeGeometry.BottomBand.SweepFrom, 6);
-        Assert.Equal(6.6, GaugeGeometry.BottomBand.SweepTo, 6);
-    }
+        var band = top ? GaugeGeometry.TopBand : GaugeGeometry.BottomBand;
+        double origin = top ? 180 : 0;
+        double TravelAt(double t) => band.Start + GaugeGeometry.BandAngleAt(band, t) - origin;
 
-    [Fact]
-    public void BandSweep_IsLinear_24sOneWay_48sRoundTrip()
-    {
-        var b = GaugeGeometry.TopBand;
-        Assert.Equal(b.SweepFrom, GaugeGeometry.BandAngleAt(b, 0), 9);
-        Assert.Equal((b.SweepFrom + b.SweepTo) / 2, GaugeGeometry.BandAngleAt(b, 12), 9);
-        Assert.Equal(b.SweepTo, GaugeGeometry.BandAngleAt(b, 24), 9);
-        Assert.Equal((b.SweepFrom + b.SweepTo) / 2, GaugeGeometry.BandAngleAt(b, 36), 9);
-        Assert.Equal(b.SweepFrom, GaugeGeometry.BandAngleAt(b, 48), 9);
-        // 匀速：相同时间间隔的角度变化相同
-        double d1 = GaugeGeometry.BandAngleAt(b, 3) - GaugeGeometry.BandAngleAt(b, 1);
-        double d2 = GaugeGeometry.BandAngleAt(b, 21) - GaugeGeometry.BandAngleAt(b, 19);
-        Assert.Equal(d1, d2, 9);
+        Assert.Equal(0, TravelAt(0), 6);
+        Assert.Equal(7.03, TravelAt(2.5), 2);
+        Assert.Equal(22.5, TravelAt(5), 6);
+        Assert.Equal(45, TravelAt(10), 6);
+        Assert.Equal(TravelAt(2.5), TravelAt(17.5), 6);
+        Assert.Equal(TravelAt(0), TravelAt(20), 6);
     }
 
     [Fact]
@@ -294,9 +287,29 @@ public class GeometryAndAnimationTests
         {
             model.Update(t);
             Assert.True(model.MaxRadius * model.Fit <= ParticleModel.FitRadius + 1e-6);
-            // 最大粒子半宽 1.6×1.25 设计单位
-            Assert.True(ParticleModel.FitRadius + 2 < clearance);
-            Assert.True(ParticleModel.FitRadius + 2 <= GaugeGeometry.ParticleCanvasClip);
+            double outerEdge = model.Fit * (model.MaxRadius + 1.25 * ParticleModel.LayerSize(ParticleModel.LayerCount - 1));
+            Assert.True(outerEdge < clearance);
+            Assert.True(outerEdge <= GaugeGeometry.ParticleCanvasClip);
+        }
+    }
+
+    [Fact]
+    public void Particles_OuterRimStaysRoundedAcrossWavePhases()
+    {
+        var model = new ParticleModel(ParticleModel.CreateReferenceRandom());
+        var radii = new double[ParticleModel.RowCount];
+        for (double t = 0; t <= 200; t += 0.75)
+        {
+            model.Update(t);
+            for (int row = 0; row < radii.Length; row++)
+            {
+                int p = row * ParticleModel.ColumnCount;
+                radii[row] = Math.Sqrt(model.X[p] * model.X[p] + model.Y[p] * model.Y[p]);
+            }
+            Array.Sort(radii);
+            // 截面外端的短半径和长半径应在同一量级，同时仍有可见波动。
+            double ratio = radii[radii.Length / 10] / radii[9 * radii.Length / 10];
+            Assert.InRange(ratio, 0.74, 0.97);
         }
     }
 
@@ -332,6 +345,77 @@ public class GeometryAndAnimationTests
         a.Update(42.5); b.Update(42.5);
         Assert.Equal(a.X, b.X);
         Assert.Equal(ParticleModel.RowCount * ParticleModel.ColumnCount, a.X.Length);
+    }
+
+    [Fact]
+    public void Particles_InnerRimTravelsLessThanOuterRim()
+    {
+        var model = new ParticleModel(ParticleModel.CreateReferenceRandom());
+        model.Update(0);
+        var startX = (float[])model.X.Clone();
+        var startY = (float[])model.Y.Clone();
+        double startFit = model.Fit;
+        double innerTravel = 0, outerTravel = 0;
+        for (int t = 1; t <= 30; t++)
+        {
+            model.Update(t);
+            double DistanceSquared(int p)
+            {
+                double dx = model.X[p] * model.Fit - startX[p] * startFit;
+                double dy = model.Y[p] * model.Fit - startY[p] * startFit;
+                return dx * dx + dy * dy;
+            }
+            for (int row = 0; row < ParticleModel.RowCount; row++)
+            {
+                int outer = row * ParticleModel.ColumnCount;
+                outerTravel += DistanceSquared(outer);
+                innerTravel += DistanceSquared(outer + ParticleModel.ColumnCount / 2);
+            }
+        }
+        Assert.True(outerTravel > 0 && innerTravel < 0.25 * outerTravel);
+    }
+
+    [Theory]
+    [InlineData(253)]
+    [InlineData(506)]
+    public void Rasterizer_ProtectsStatusTextAcrossScales(int size)
+    {
+        var model = new ParticleModel(ParticleModel.CreateReferenceRandom());
+        model.Update(0);
+        Array.Fill(model.X, 1000f);
+        var raster = new ParticleRasterizer();
+        raster.EnsureSize(size);
+        model.Layer[0] = ParticleModel.LayerCount - 1;
+        model.Y[0] = (float)(154 / model.Fit);
+        double InkAt(double x)
+        {
+            model.X[0] = (float)(x / model.Fit);
+            raster.Render(model);
+            return raster.Pixels.Sum(pixel => (double)(pixel >> 24));
+        }
+        // 同高度的外侧点用于对照。两点在两种分辨率下均相隔整数像素。
+        double side = InkAt(148);
+        Assert.InRange(InkAt(0), side * 0.15, side * 0.25);
+    }
+
+    [Fact]
+    public void Rasterizer_OverlappingSameLayerParticlesDarkenTheFold()
+    {
+        var model = new ParticleModel(ParticleModel.CreateReferenceRandom());
+        model.Update(0);
+        Array.Fill(model.X, 1000f); // 其余粒子移到裁切范围外。
+        model.X[0] = model.Y[0] = 0;
+        model.Layer[0] = model.Layer[1] = ParticleModel.LayerCount - 1;
+        var raster = new ParticleRasterizer();
+        raster.EnsureSize(253);
+        int middle = 126 * 253 + 126;
+        raster.Render(model);
+        uint one = raster.Pixels[middle] >> 24;
+        model.X[1] = model.Y[1] = 0;
+        raster.Render(model);
+        uint two = raster.Pixels[middle] >> 24;
+        Assert.InRange(one, 1u, 254u);
+        Assert.True(two > one);
     }
 
     [Fact]

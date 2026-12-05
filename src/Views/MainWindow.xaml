@@ -45,12 +45,12 @@
 
                     <!-- 中央读数 -->
                     <c:SvgText x:Name="ChargeValueText" X="526" Y="558" FontSize="79" Anchor="Middle"
-                               Fill="#292929" Text="{Binding ChargeText}" />
-                    <c:SvgText X="526" Y="585" FontSize="28" Anchor="Middle" Fill="#686868" Text="/100" />
+                               Fill="#2d2d2d" Text="{Binding ChargeText}" />
+                    <c:SvgText X="526" Y="585" FontSize="28" Anchor="Middle" Fill="#666666" Text="/100" />
                     <c:SvgText X="526" Y="678" FontSize="40" Anchor="Middle" Fill="#4D4D4D"
                                Text="{Binding TimeText}"
                                Visibility="{Binding TimeVisible, Converter={StaticResource BoolToVisibility}}" />
-                    <c:SvgText X="526" Y="710" FontSize="28" Anchor="Middle" Fill="#656565" FontWeight="Medium"
+                    <c:SvgText X="526" Y="710" FontSize="28" Anchor="Middle" Fill="#434343" FontWeight="Medium"
                                FontFamily="Microsoft YaHei UI, Microsoft YaHei, Arial"
                                MaxTextWidth="300" MinFontSize="20"
                                Text="{Binding BatteryStatusText}" />

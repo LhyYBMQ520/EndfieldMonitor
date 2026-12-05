@@ -108,18 +108,17 @@ public sealed class ParticleCloud : FrameworkElement
 
     private static RadialGradientBrush BuildCoreBrush()
     {
-        // canvas: createRadialGradient(-30,-35,15, 0,0,145)；内圆半径 15 折算为 offset≈0.1。
+        // 读数后方大部分灰核为平涂，仅在外缘与移动折边融合。
         var b = new RadialGradientBrush
         {
             MappingMode = BrushMappingMode.Absolute,
             Center = new Point(0, 0),
-            GradientOrigin = new Point(-30, -35),
-            RadiusX = 145,
-            RadiusY = 145,
+            GradientOrigin = new Point(0, 0),
+            RadiusX = 146,
+            RadiusY = 125,
         };
-        b.GradientStops.Add(new GradientStop(GaugeDrawings.Hex("#adadad", 0.52), 0.1));
-        b.GradientStops.Add(new GradientStop(GaugeDrawings.Hex("#a5a5a5", 0.48), 0.86));
-        b.GradientStops.Add(new GradientStop(GaugeDrawings.Hex("#a5a5a5", 0.05), 1));
+        b.GradientStops.Add(new GradientStop(GaugeDrawings.Hex("#a3a3a3"), 0.89));
+        b.GradientStops.Add(new GradientStop(GaugeDrawings.Hex("#a3a3a3", 0), 1));
         return GaugeDrawings.Frozen(b);
     }
 
@@ -127,7 +126,7 @@ public sealed class ParticleCloud : FrameworkElement
     {
         var pens = new Pen[15];
         for (int i = 0; i < 15; i++)
-            pens[i] = GaugeDrawings.Frozen(new Pen(GaugeDrawings.Solid("#e9e9e9", 0.08 + (i % 3) * 0.022), 1));
+            pens[i] = GaugeDrawings.Frozen(new Pen(GaugeDrawings.Solid("#e9e9e9", 0.014 + (i % 3) * 0.004), 1));
         return pens;
     }
 

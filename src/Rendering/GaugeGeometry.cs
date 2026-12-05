@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace EndfieldMonitor.Rendering;
 
@@ -29,8 +30,8 @@ public static class GaugeGeometry
         "M599 244A311 311 0 0 1 827 466L820 477A307 307 0 0 1 459 850L449 842A311 311 0 0 1 223 621L229 611A307 307 0 0 1 590 250Z";
 
     // 色块（橙色：上方 / 用电，蓝色：下方 / 发电）
-    public const double OrangeInner = 324, OrangeOuter = 387, OrangeStart = 180.8, OrangeEnd = 269.1;
-    public const double BlueInner = 324, BlueOuter = 383, BlueStart = 0.8, BlueEnd = 89.6;
+    public const double OrangeInner = 325, OrangeOuter = 388, OrangeStart = 181, OrangeEnd = 269.1;
+    public const double BlueInner = 321.5, BlueOuter = 382, BlueStart = 0.2, BlueEnd = 89.6;
 
     // 粒子区域
     public const double ParticleBoxX = 273, ParticleBoxY = 292, ParticleBoxSize = 506;
@@ -46,27 +47,28 @@ public static class GaugeGeometry
         double SweepFrom, double SweepTo,
         double ZoneStart, double ZoneEnd);
 
-    /// <summary>上方黑弧：橙色边缘 180.8°–269.1°，减去弧带自身 217.5°–262.7° 得到 -36.7°…6.4°。</summary>
-    public static readonly BandSpec TopBand = new(402, 415, 409, 217.5, 240, 262.7, 220, "P·IN",
-        OrangeStart - 217.5, OrangeEnd - 262.7, OrangeStart, OrangeEnd);
+    // 实录中黑弧占半个象限，沿完整象限往返，两条弧相差 180°。
+    public static readonly BandSpec TopBand = new(400, 415, 407, 217.5, 240, 262.5, 220, "P·IN",
+        -37.5, 7.5, 180, 270);
+    public static readonly BandSpec BottomBand = new(395, 410, 402, 37.5, 60, 82.5, 40, "P·OUT",
+        -37.5, 7.5, 0, 90);
 
-    /// <summary>下方黑弧：蓝色边缘 0.8°–89.6°，减去弧带自身 37.8°–83° 得到 -37°…6.6°。</summary>
-    public static readonly BandSpec BottomBand = new(398, 411, 405, 37.8, 60.1, 83, 40, "P·OUT",
-        BlueStart - 37.8, BlueEnd - 83, BlueStart, BlueEnd);
+    public const double BandOneWaySeconds = 10;
 
-    /// <summary>黑弧单程时长（秒），往返为其两倍。</summary>
-    public const double BandOneWaySeconds = 24;
+    private sealed class BandEase : IEasingFunction
+    {
+        public double Ease(double t) => t * t * (3 - 2 * t);
+    }
 
-    /// <summary>
-    /// 线性往返角度：t=0 位于 from，单程 24 秒到 to，然后反向（与 CSS alternate linear 一致）。
-    /// </summary>
+    public static readonly IEasingFunction BandEasing = new BandEase();
+
     public static double BandAngleAt(BandSpec band, double seconds)
     {
         double period = BandOneWaySeconds * 2;
         double t = seconds % period;
         if (t < 0) t += period;
         double f = t <= BandOneWaySeconds ? t / BandOneWaySeconds : 2 - t / BandOneWaySeconds;
-        return band.SweepFrom + (band.SweepTo - band.SweepFrom) * f;
+        return band.SweepFrom + (band.SweepTo - band.SweepFrom) * BandEasing.Ease(f);
     }
 
     public static Point PointAt(double radius, double angleDeg)

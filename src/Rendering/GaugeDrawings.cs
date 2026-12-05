@@ -94,67 +94,69 @@ public static class GaugeDrawings
         return Tile(Frozen(g), new Rect(0, 0, 8, 8), Frozen(new SkewTransform(-32, 0)));
     }
 
-    private static RadialGradientBrush Radial(double r, params (double offset, string color)[] stops)
-    {
-        var b = new RadialGradientBrush
-        {
-            MappingMode = BrushMappingMode.Absolute,
-            Center = Center,
-            GradientOrigin = Center,
-            RadiusX = r,
-            RadiusY = r,
-        };
-        foreach (var (o, c) in stops) b.GradientStops.Add(new GradientStop(Hex(c), o));
-        return Frozen(b);
-    }
+    // 两个扇区共享一组不等宽的径向色阶。角度从各自象限起点算起。
+    private static readonly (double End, string Warm, string Cool)[] TrackBands =
+    [
+        (9.5, "#ffd28f", "#bae7fa"), (11, "#ffdd94", "#bcecff"),
+        (14, "#ffd491", "#bae8fc"), (17.5, "#ffeb9e", "#b8efff"),
+        (20, "#ffdb93", "#b6eafa"), (23.5, "#fff09e", "#b9f2ff"),
+        (26, "#ffd590", "#b7e9fb"), (30, "#ffee9d", "#b8f1ff"),
+        (36, "#ffe196", "#b5edff"), (42, "#ffe599", "#b4efff"),
+        (46, "#ffe397", "#b1ebfd"), (51.5, "#ffd38d", "#b0e8fa"),
+        (55, "#ffdb93", "#b1ebfd"), (59, "#ffc584", "#afe2f5"),
+        (61, "#ffcb89", "#afe6f8"), (64.4, "#ffbd81", "#addff3"),
+        (67.5, "#ffe593", "#aff0ff"), (68.5, "#ffc283", "#acdff3"),
+        (69.4, "#ffe492", "#afeeff"), (73.5, "#ffbc80", "#abdef1"),
+        (77, "#ffc987", "#ace3f6"), (79.4, "#ffdb8d", "#acebfb"),
+        (83.2, "#ffe994", "#acf0ff"), (86.5, "#ffdb8c", "#aaebfc"),
+        (90, "#ffc584", "#a8e3f8"),
+    ];
 
-    // ── Tracks：外轨、色块、细刻度、刻度线 ─────────────────────
     private static DrawingGroup BuildTracks()
     {
         var g = new DrawingGroup();
-        foreach (var (start, end) in new[] { (180.0, 270.0), (0.0, 90.0) })
-        {
-            g.Children.Add(new GeometryDrawing(null, Pen("#adadad", 2.5), Arc(395, start, end)));
-            g.Children.Add(new GeometryDrawing(null, Pen("#b0b0ae", 2.5), Arc(314, start, end)));
-            g.Children.Add(new GeometryDrawing(null, Pen("#f4f4f1", 2), Arc(390, start, end)));
-        }
-
-        var orangeWash = Radial(390, (0.80, "#ffe49a"), (0.94, "#ffdc8d"), (0.945, "#ffe4b4"), (1, "#f8e9ce"));
-        var blueWash = Radial(388, (0.81, "#a8e8ff"), (1, "#abe9fa"));
-        g.Children.Add(new GeometryDrawing(orangeWash, null, Sector(OrangeInner, OrangeOuter, OrangeStart, OrangeEnd)));
-
-        // 与参考页相同的 Park–Miller 序列（种子 8217）。
-        var random = new ParkMillerRandom(8217);
-        var orangeA = Hex("#ffad62"); var orangeB = Hex("#fff2a4");
-        for (int i = 0; i < 116; i++)
-        {
-            double a = 181 + i * 0.756;
-            double width = 0.3 + random.Next() * 0.76;
-            double opacity = 0.14 + random.Next() * 0.4;
-            var c = i % 4 == 0 ? orangeA : orangeB;
-            g.Children.Add(new GeometryDrawing(Frozen(new SolidColorBrush(c) { Opacity = opacity }), null, Sector(324, 385, a, a + width)));
-        }
-
-        g.Children.Add(new GeometryDrawing(blueWash, null, Sector(BlueInner, BlueOuter, BlueStart, BlueEnd)));
-        var blueA = Hex("#7bd0ed"); var blueB = Hex("#c3f6ff");
-        for (int i = 0; i < 89; i++)
-        {
-            double a = 0.9 + i * 0.99;
-            double width = 0.3 + random.Next() * 1.3;
-            double opacity = 0.1 + random.Next() * 0.32;
-            var c = i % 4 == 0 ? blueA : blueB;
-            g.Children.Add(new GeometryDrawing(Frozen(new SolidColorBrush(c) { Opacity = opacity }), null, Sector(324, 382, a, a + width)));
-        }
-
-        g.Children.Add(new GeometryDrawing(null, Pen("#ff9951", 3.5), Arc(367, 181, 269)));
-        g.Children.Add(new GeometryDrawing(null, Pen("#6bcef5", 3.5), Arc(320, 0, 89.6)));
-        var tickA = Pen("#a5a5a0", 2, 0.4);
-        for (int a = 195; a < 270; a += 15)
-            g.Children.Add(new GeometryDrawing(null, tickA, Frozen(new LineGeometry(PointAt(316, a), PointAt(392, a)))));
-        var tickB = Pen("#85bdd1", 2, 0.5);
-        for (int a = 15; a < 90; a += 15)
-            g.Children.Add(new GeometryDrawing(null, tickB, Frozen(new LineGeometry(PointAt(316, a), PointAt(391, a)))));
+        DrawTrack(g, true);
+        DrawTrack(g, false);
         return Frozen(g);
+    }
+
+    private static void DrawTrack(DrawingGroup g, bool warm)
+    {
+        double origin = warm ? 180 : 0;
+        double start = warm ? OrangeStart : BlueStart, end = warm ? OrangeEnd : BlueEnd;
+        double inner = warm ? OrangeInner : BlueInner, outer = warm ? OrangeOuter : BlueOuter;
+        double innerRail = warm ? 314 : 309, outerRail = warm ? 394 : 389;
+        g.Children.Add(new GeometryDrawing(Solid("#edebec"), null, Sector(innerRail + 5, outerRail - 4, origin, origin + 90)));
+        var rail = Pen("#bcbcbc", 2.5);
+        foreach (double r in new[] { innerRail, outerRail })
+            g.Children.Add(new GeometryDrawing(null, rail, Arc(r, origin, origin + 90)));
+
+        // 暖色外半圈沿圆周从灰白过渡到米色，饱和色和条纹只覆盖分界线以内。
+        const double warmDivider = 357;
+        if (warm)
+        {
+            var wash = new LinearGradientBrush(Hex("#edebec"), Hex("#f3dab3"), 0)
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                StartPoint = PointAt(outer, start), EndPoint = PointAt(outer, end),
+            };
+            g.Children.Add(new GeometryDrawing(Frozen(wash), null, Sector(inner, outer, start, end)));
+        }
+
+        double previous = start;
+        foreach (var band in TrackBands)
+        {
+            double next = Math.Min(end, origin + band.End);
+            // 相邻色阶略微重叠，缩小时抗锯齿边缘不会露出底色。
+            var sector = Sector(inner, warm ? warmDivider : outer, Math.Max(start, previous - 0.25), next);
+            g.Children.Add(new GeometryDrawing(Solid(warm ? band.Warm : band.Cool), null, sector));
+            previous = next;
+        }
+        var accent = Pen(warm ? "#fc9d59" : "#78ccf8", 4);
+        g.Children.Add(new GeometryDrawing(null, accent, Arc(warm ? warmDivider : inner, start, end)));
+        var tick = warm ? Pen("#958e84", 1.5, 0.42) : Pen("#779bad", 1.5, 0.5);
+        for (double a = origin + 15; a < origin + 90; a += 15)
+            g.Children.Add(new GeometryDrawing(null, tick, Frozen(new LineGeometry(PointAt(innerRail + 2, a), PointAt(outerRail - 2, a)))));
     }
 
     // ── Core：端帽、机械底座、环底、中央雾化底、核心晕染 ─────────
@@ -181,30 +183,12 @@ public static class GaugeDrawings
         g.Children.Add(new GeometryDrawing(Solid("#c3c3c3"), null, baseRing));
         g.Children.Add(new GeometryDrawing(null, Pen("#c1c1c1", RingBaseThickness), Frozen(new EllipseGeometry(Center, RingBaseRadius, RingBaseRadius))));
 
-        // 原页面中央为不透明 #e7e7e7 圆盘；桌面版改为柔和半透明雾化底，既能透出桌面，又保证中央读数可读。
-        var disc = new RadialGradientBrush
-        {
-            MappingMode = BrushMappingMode.Absolute,
-            Center = Center, GradientOrigin = Center, RadiusX = 253, RadiusY = 253,
-        };
-        disc.GradientStops.Add(new GradientStop(Hex("#ebebe9", 0.62), 0));
-        disc.GradientStops.Add(new GradientStop(Hex("#e7e7e7", 0.52), 0.8));
-        disc.GradientStops.Add(new GradientStop(Hex("#e1e1df", 0.46), 1));
-        g.Children.Add(new GeometryDrawing(Frozen(disc), null, Frozen(new EllipseGeometry(Center, 253, 253))));
+        // 中性半透明底盘在参考背景 #E6E6E6 上与盘外同色。
+        g.Children.Add(new GeometryDrawing(Solid("#e6e6e6", 0.55), null, Frozen(new EllipseGeometry(Center, 253, 253))));
 
         // 环形电量底轨（中性灰）；有效电量由独立的黄色电量弧绘制在其上。
         g.Children.Add(new GeometryDrawing(null, Frozen(new Pen(EmptyRing, ChargeRingThickness)), Frozen(new EllipseGeometry(Center, ChargeRingRadius, ChargeRingRadius))));
 
-        // #core-wash
-        var core = new RadialGradientBrush
-        {
-            MappingMode = BrushMappingMode.RelativeToBoundingBox,
-            Center = new Point(0.49, 0.46), GradientOrigin = new Point(0.49, 0.46), RadiusX = 0.54, RadiusY = 0.54,
-        };
-        core.GradientStops.Add(new GradientStop(Hex("#c1c1c1", 0.8), 0));
-        core.GradientStops.Add(new GradientStop(Hex("#b7b7b7", 0.6), 0.75));
-        core.GradientStops.Add(new GradientStop(Hex("#a5a5a5", 0.04), 1));
-        g.Children.Add(new GeometryDrawing(Frozen(core), null, Frozen(new EllipseGeometry(new Point(527, 546), 147, 133))));
         return Frozen(g);
     }
 
@@ -212,10 +196,8 @@ public static class GaugeDrawings
     private static DrawingGroup BuildOverlay()
     {
         var g = new DrawingGroup();
-        var haze = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        haze.GradientStops.Add(new GradientStop(Hex("#f2f2f2", 0.3), 0));
-        haze.GradientStops.Add(new GradientStop(Hex("#f2f2f2", 0.58), 1));
-        g.Children.Add(new GeometryDrawing(Frozen(haze), null, Geometry.Parse("M294 467H758L771 574 747 631H310L283 552Z")));
+        // 暖灰读数带覆盖粒子与灰核，#A3A3A3 的灰核在带内呈现约 #BBB9BA。
+        g.Children.Add(new GeometryDrawing(Solid("#fff8fc", 0.26), null, Geometry.Parse("M294 467H758L771 574 747 631H310L283 552Z")));
 
         var border = Pen("#bcbcbc", 0.7);
         var stripe = MicroStripe();
